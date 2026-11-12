@@ -759,7 +759,7 @@ mod tests {
         assert_eq!(number(&shared::request_undelegation::<ScratchCards>(&admin, &house.address).unwrap()), 4);
         assert_eq!(number(&shared::open_ledger::<ScratchCards>(&admin, &house, 20).unwrap()), 15);
         assert_eq!(number(&shared::delegate_treasury::<ScratchCards>(&admin, &house, &validator).unwrap()), 16);
-        assert_eq!(number(&shared::withdraw_house::<ScratchCards>(&admin, &Pubkey::default(), 1).unwrap()), 17);
+        assert_eq!(number(&shared::withdraw_house::<ScratchCards>(&admin, &Pubkey::default(), 1).unwrap()[0]), 17);
         assert_eq!(number(&shared::close_ledger::<ScratchCards>(&admin, &house, &[]).unwrap()), 18);
         assert_eq!(number(&shared::authorize_treasury::<ScratchCards>(&admin, &house).unwrap()), 20);
         assert_eq!(number(&shared::set_privacy::<ScratchCards>(&admin, &jackpot, true).unwrap()), 22);

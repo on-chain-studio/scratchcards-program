@@ -218,17 +218,22 @@ impl ScratchCards {
     }
 
     #[instruction(discriminator = 17)]
+    #[allow(clippy::too_many_arguments)]
     pub fn withdraw_house<'a>(
         &self,
         admin: &Signer<'a>,
         house: &mut Account<'a>,
         house_ledger: &mut Account<'a>,
-        admin_ledger: &mut Account<'a>,
+        receipt: &mut Account<'a>,
+        ephemeral_vault: &mut Account<'a>,
+        magic_program: &Account<'a>,
         vault_program: &Account<'a>,
+        magic_context: &mut Account<'a>,
         args: withdraw_house::WithdrawHouse,
     ) -> Result<()> {
         Ok(args.process::<ScratchCards>(
-            admin.info.as_view(), house.info.as_view(), house_ledger.info.as_view(), admin_ledger.info.as_view(), vault_program.info.as_view(),
+            admin.info.as_view(), house.info.as_view(), house_ledger.info.as_view(), receipt.info.as_view(),
+            ephemeral_vault.info.as_view(), magic_program.info.as_view(), vault_program.info.as_view(), magic_context.info.as_view(),
         )?)
     }
 
