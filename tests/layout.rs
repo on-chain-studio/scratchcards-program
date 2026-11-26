@@ -37,6 +37,7 @@ fn a_card_carries_its_terms() {
     assert_eq!(Card::WITH_TERMS, 96 + CARD_SIZE);
     assert_eq!(Card::REFERRED_SIZE, Card::PERSISTENT_SIZE + casino_core::referral::SIZE, "the referral section follows the generation");
     assert_eq!(Card::REFERRED_SIZE, 1480);
+    assert_eq!(Card::QUESTS_SIZE, 1496, "the quests section follows the referral section");
 }
 
 /// The little-endian u64 an instruction starts with. Moving one silently repoints every client
@@ -72,6 +73,8 @@ fn wire_numbers_are_pinned() {
     assert_eq!(ix::CLAIM_REFERRAL, 36);
     assert_eq!(ix::PAY_REFERRAL, 37);
     assert_eq!(ix::GROW_ANALYTICS, 38);
+    assert_eq!(ix::LINK_REFERRAL, 39);
+    assert_eq!(ix::PLAYED_ENOUGH, 40);
 }
 
 mod wire {

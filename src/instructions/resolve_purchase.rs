@@ -1,7 +1,9 @@
 use borsh::{BorshDeserialize, BorshSerialize};
+use bytemuck::Zeroable;
 use casino_core::chain::*;
 use casino_core::magicblock::{create_ephemeral_account, EPHEMERAL_VAULT_ID, MEMBER_READ};
 use casino_core::ids::MAGIC_CONTEXT_ID;
+use casino_core::quests::Quests;
 use casino_core::referral::{self, Referral, Referrer};
 use casino_core::{pda, permission, receipt, CoreError};
 
@@ -59,6 +61,7 @@ impl ResolvePurchase {
             program_id, card_account, &[b"card", self.human.as_ref()],
         )?;
         let kept = Card::referral(card_account);
+        let mut played = Card::quests(card_account).unwrap_or_else(Quests::zeroed);
         let (generation, previous_seed) = if card_account.data_len() == 0 {
             (1, [0; 32])
         } else {
@@ -75,7 +78,7 @@ impl ResolvePurchase {
 
         // A card of any other size is resized to the current one in place, so its permission
         // stays with it.
-        let size = Card::REFERRED_SIZE;
+        let size = Card::QUESTS_SIZE;
         if card_account.data_len() != 0 && card_account.data_len() != size {
             casino_core::magicblock::resize_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
                 size as u32, &[&[b"house", &[house_bump]]])?;
@@ -90,6 +93,10 @@ impl ResolvePurchase {
         // A card starts unlinked, whether new or grown from before referrals; only a credit links it.
         let section = kept.unwrap_or_else(Referral::unlinked);
         Card::write_referral(card_account, &section)?;
+
+        // This callback only fires on a settled payment, so a purchase counted is a card paid for.
+        played.count(unix_timestamp()?);
+        Card::write_quests(card_account, &played)?;
 
         {
             let c = Card::load_mut(card_account)?;

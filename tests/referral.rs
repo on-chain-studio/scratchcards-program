@@ -166,6 +166,7 @@ impl Player {
         data.extend_from_slice(&generation.to_le_bytes());
         if let Some(section) = section {
             data.extend_from_slice(bytemuck::bytes_of(&section));
+            data.resize(Card::QUESTS_SIZE, 0);
         }
         assert_eq!(data.len(), size);
         owned(data)
@@ -173,7 +174,7 @@ impl Player {
 
     fn section_after(&self, accounts: &[(Pubkey, Account)]) -> Referral {
         let data = &accounts.iter().find(|(k, _)| *k == self.card).unwrap().1.data;
-        assert_eq!(data.len(), Card::REFERRED_SIZE);
+        assert_eq!(data.len(), Card::QUESTS_SIZE);
         Referral::read(data, Card::PERSISTENT_SIZE).expect("a referral section")
     }
 }
@@ -258,7 +259,7 @@ fn a_first_card_naming_a_code_schedules_the_link_and_links_nothing_yet() {
     let result = with_stand_ins().process_instruction(&ix, &sale_accounts(&ix, &player, no_card(), true));
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(magic_calls(), vec![12, 6], "created, then the link scheduled");
-    assert_eq!(calls_to(magic())[0][4..8], (Card::REFERRED_SIZE as u32).to_le_bytes());
+    assert_eq!(calls_to(magic())[0][4..8], (Card::QUESTS_SIZE as u32).to_le_bytes());
     assert!(scheduled(&link_data(PRICE / 100, 1)) && scheduled(code.as_ref()));
     assert_eq!(player.section_after(&result.resulting_accounts).referrer(), None);
     assert_eq!(counters_after(&result.resulting_accounts), Counters { players_unreferred: 1, ..Counters::default() });
@@ -320,7 +321,7 @@ fn a_linked_card_s_next_sale_credits_its_link_whatever_code_it_names() {
     let referrer = Player::new();
     let section = linked(referrer.card, 9);
     let ix = resolve_purchase(&player, Some(Pubkey::new_unique()), &[magic_context()]);
-    let before = player.card_at(Card::REFERRED_SIZE, 2, Some(section));
+    let before = player.card_at(Card::QUESTS_SIZE, 2, Some(section));
     let result = with_stand_ins().process_instruction(&ix, &sale_accounts(&ix, &player, before, true));
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(magic_calls(), vec![6]);
@@ -351,7 +352,7 @@ fn as_test(ix: casino_core::chain::Instruction) -> Instruction {
 
 fn owed_card(player: &Player, owed: u64) -> Account {
     let section = Referral { owed, earned: owed, ..Referral::unlinked() };
-    player.card_at(Card::REFERRED_SIZE, 3, Some(section))
+    player.card_at(Card::QUESTS_SIZE, 3, Some(section))
 }
 
 fn credit_accounts(ix: &Instruction, card: Account) -> Vec<(Pubkey, Account)> {
@@ -480,7 +481,7 @@ fn a_card_still_owed_is_not_closed_until_it_is_paid() {
     let result = with_stand_ins().process_instruction(&ix, &accounts(owed_card(&player, 0)));
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(counters_after(&result.resulting_accounts), Counters { players_referred: 4, players_unreferred: 5, ..Counters::default() });
-    let linked_card = player.card_at(Card::REFERRED_SIZE, 3, Some(linked(Player::new().card, 2)));
+    let linked_card = player.card_at(Card::QUESTS_SIZE, 3, Some(linked(Player::new().card, 2)));
     let result = with_stand_ins().process_instruction(&ix, &accounts(linked_card));
     assert_eq!(counters_after(&result.resulting_accounts), Counters { players_referred: 3, players_unreferred: 6, ..Counters::default() }, "a linked player comes off the referred");
 }
@@ -511,14 +512,14 @@ fn the_link_task_finds_the_code_owner_s_card_here_and_schedules_the_linking_cred
     let referrer = Player::new();
     let code = Pubkey::new_unique();
     let ix = link_task(code, &player, 500);
-    let card = player.card_at(Card::REFERRED_SIZE, 3, Some(Referral::unlinked()));
+    let card = player.card_at(Card::QUESTS_SIZE, 3, Some(Referral::unlinked()));
     let result = with_stand_ins().process_instruction(&ix, &link_accounts(&ix, foreign_code(referrer.user), card));
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(magic_calls(), vec![6]);
     assert!(scheduled(&credit_data(500)) && scheduled(referrer.card.as_ref()) && scheduled(player.card.as_ref()));
     println!("link_referral: {} CU", result.compute_units_consumed);
 
-    let card = || player.card_at(Card::REFERRED_SIZE, 3, Some(Referral::unlinked()));
+    let card = || player.card_at(Card::QUESTS_SIZE, 3, Some(Referral::unlinked()));
     for code in [foreign_code(player.user), foreign_code(Pubkey::default()), wallet()] {
         let result = with_stand_ins().process_instruction(&ix, &link_accounts(&ix, code, card()));
         assert_eq!(result.raw_result, Ok(()));
@@ -558,7 +559,7 @@ fn the_linking_credit_links_only_to_a_card_that_exists_then_credits_it() {
     let player = Player::new();
     let referrer = Player::new();
     let ix = linking_credit(&referrer, &player, 500);
-    let unlinked = || player.card_at(Card::REFERRED_SIZE, 3, Some(Referral::unlinked()));
+    let unlinked = || player.card_at(Card::QUESTS_SIZE, 3, Some(Referral::unlinked()));
 
     let result = with_stand_ins().process_instruction(&ix, &linking_accounts(&ix, owed_card(&referrer, 0), unlinked()));
     assert_eq!(result.raw_result, Ok(()));
@@ -574,12 +575,12 @@ fn the_linking_credit_links_only_to_a_card_that_exists_then_credits_it() {
     assert_eq!(section_of(&result.resulting_accounts, player.card).referrer(), None, "no card, no link");
     assert_eq!(counters_after(&result.resulting_accounts).players_referred, 0);
 
-    let elsewhere = player.card_at(Card::REFERRED_SIZE, 3, Some(linked(Pubkey::new_unique(), 4)));
+    let elsewhere = player.card_at(Card::QUESTS_SIZE, 3, Some(linked(Pubkey::new_unique(), 4)));
     let result = with_stand_ins().process_instruction(&ix, &linking_accounts(&ix, owed_card(&referrer, 0), elsewhere));
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(section_of(&result.resulting_accounts, referrer.card).owed, 0, "linked to someone else since");
 
-    let already = player.card_at(Card::REFERRED_SIZE, 3, Some(linked(referrer.card, 4)));
+    let already = player.card_at(Card::QUESTS_SIZE, 3, Some(linked(referrer.card, 4)));
     let result = with_stand_ins().process_instruction(&ix, &linking_accounts(&ix, owed_card(&referrer, 0), already));
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(section_of(&result.resulting_accounts, player.card).since, 4);
@@ -597,7 +598,7 @@ fn the_linking_credit_links_only_to_a_card_that_exists_then_credits_it() {
 fn a_linked_card_s_sale_without_the_magic_context_still_settles_and_credits_nothing() {
     let player = Player::new();
     let ix = resolve_purchase(&player, None, &[]);
-    let before = player.card_at(Card::REFERRED_SIZE, 2, Some(linked(Player::new().card, 9)));
+    let before = player.card_at(Card::QUESTS_SIZE, 2, Some(linked(Player::new().card, 9)));
     let result = with_stand_ins().process_instruction(&ix, &sale_accounts(&ix, &player, before, true));
     assert_eq!(result.raw_result, Ok(()));
     assert!(magic_calls().is_empty(), "nothing scheduled");
@@ -619,7 +620,7 @@ fn a_card_from_the_retired_v2_shelf_is_rewritten_at_the_current_size_from_genera
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(magic_calls(), vec![13], "resized in place");
     let data = &result.resulting_accounts.iter().find(|(k, _)| *k == player.card).unwrap().1.data;
-    assert_eq!(data.len(), Card::REFERRED_SIZE);
+    assert_eq!(data.len(), Card::QUESTS_SIZE);
     assert_eq!(u64::from_le_bytes(data[Card::WITH_TERMS..Card::PERSISTENT_SIZE].try_into().unwrap()), 1);
     assert_eq!(player.section_after(&result.resulting_accounts).referrer(), None);
 }
@@ -640,18 +641,66 @@ fn a_referrer_s_card_of_an_older_layout_is_rewritten_once_collected_then_linked(
     };
     let ix = linking_credit(&referrer, &player, 500);
     for len in [Card::SIZE, Card::WITH_TERMS, Card::SIZE + 992 + 8] {
-        let unlinked = player.card_at(Card::REFERRED_SIZE, 3, Some(Referral::unlinked()));
+        let unlinked = player.card_at(Card::QUESTS_SIZE, 3, Some(Referral::unlinked()));
         let result = with_stand_ins().process_instruction(&ix, &linking_accounts(&ix, old(len, CardStatus::Collected), unlinked));
         assert_eq!(result.raw_result, Ok(()), "{len}");
         let data = &result.resulting_accounts.iter().find(|(k, _)| *k == referrer.card).unwrap().1.data;
-        assert_eq!(data.len(), Card::REFERRED_SIZE, "{len}");
+        assert_eq!(data.len(), Card::QUESTS_SIZE, "{len}");
         assert_eq!(u64::from_le_bytes(data[Card::WITH_TERMS..Card::PERSISTENT_SIZE].try_into().unwrap()), 0, "{len}: no generation to keep");
         assert_eq!(section_of(&result.resulting_accounts, referrer.card).owed, 500, "{len}");
         assert_eq!(section_of(&result.resulting_accounts, player.card).referrer, referrer.card.to_bytes(), "{len}");
     }
 
-    let unlinked = player.card_at(Card::REFERRED_SIZE, 3, Some(Referral::unlinked()));
+    let unlinked = player.card_at(Card::QUESTS_SIZE, 3, Some(Referral::unlinked()));
     let result = with_stand_ins().process_instruction(&ix, &linking_accounts(&ix, old(Card::SIZE, CardStatus::Revealed), unlinked));
     assert_eq!(result.raw_result, Ok(()));
     assert_eq!(section_of(&result.resulting_accounts, player.card).referrer(), None, "a card in play is left alone, and nobody linked to it");
+}
+
+/// MagicBlock Quests' question of `player`'s card, signed by the verifier unless `stranger`.
+fn played_enough(player: &Player, times: u64, days: u8, stranger: bool) -> Instruction {
+    let mut data = 40u64.to_le_bytes().to_vec();
+    data.extend_from_slice(player.user.as_ref());
+    data.extend_from_slice(&times.to_le_bytes());
+    data.push(days);
+    let verifier = if stranger { Pubkey::new_unique() } else { fixed(scratch_cards::constants::QUEST_VERIFIER) };
+    Instruction::new_with_bytes(program(), &data, vec![AccountMeta::new_readonly(verifier, true), AccountMeta::new_readonly(player.card, false)])
+}
+
+#[test]
+#[ignore = "needs cargo build-sbf"]
+fn a_sale_counts_into_the_card_s_quests_and_only_the_verifier_is_answered() {
+    use casino_core::quests::Quests;
+    let player = Player::new();
+    let section = linked(Player::new().card, 9);
+    let ix = resolve_purchase(&player, None, &[]);
+    // A card from before quests: grown by this sale, its link kept.
+    let mut before = player.card_at(Card::QUESTS_SIZE, 2, Some(section));
+    before.data.truncate(Card::REFERRED_SIZE);
+    let mollusk = with_stand_ins();
+    let mut card = None;
+    for sale in 1..=2u64 {
+        let result = mollusk.process_instruction(&ix, &sale_accounts(&ix, &player, card.take().unwrap_or_else(|| before.clone()), true));
+        assert_eq!(result.raw_result, Ok(()));
+        assert_eq!(player.section_after(&result.resulting_accounts), section);
+        let mut sold = result.resulting_accounts.iter().find(|(k, _)| *k == player.card).unwrap().1.clone();
+        let quests = Quests::read(&sold.data, Card::REFERRED_SIZE).unwrap();
+        assert_eq!((quests.plays, quests.days.count_ones()), (sale, 1));
+        // Collected, so the next sale may reuse it.
+        sold.data[56..64].copy_from_slice(&(CardStatus::Collected as u64).to_le_bytes());
+        card = Some(sold);
+    }
+    let card = card.unwrap();
+    let ask = |times, days, stranger| {
+        let ix = played_enough(&player, times, days, stranger);
+        mollusk.process_instruction(&ix, &[(ix.accounts[0].pubkey, wallet()), (player.card, card.clone())]).raw_result
+    };
+    let no = Err(InstructionError::Custom(scratch_cards::error::GameError::NotPlayed as u32));
+    assert_eq!(ask(2, 1, false), Ok(()));
+    assert_eq!(ask(3, 0, false), no);
+    assert_eq!(ask(0, 2, false), no);
+    assert_eq!(ask(0, 0, true), core(casino_core::CoreError::Unauthorized));
+    let unsold = played_enough(&player, 0, 0, false);
+    assert_eq!(mollusk.process_instruction(&unsold, &[(unsold.accounts[0].pubkey, wallet()), (player.card, before)]).raw_result, no,
+        "a card from before quests has bought nothing yet");
 }

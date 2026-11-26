@@ -95,11 +95,11 @@ fn bring_up(
     }
     let generation = (!in_place).then(|| Card::generation(card_account).unwrap_or(0));
     resize_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
-        Card::REFERRED_SIZE as u32, &[&[b"house", &[house_bump]]])?;
+        Card::QUESTS_SIZE as u32, &[&[b"house", &[house_bump]]])?;
+    // An old layout's terms are of another shape; its card is collected, and its next purchase
+    // prints the shelf's terms afresh.
+    card_account.try_borrow_mut_data()?[if in_place { Card::PERSISTENT_SIZE } else { Card::SIZE }..].fill(0);
     if let Some(generation) = generation {
-        // An old layout's terms are of another shape; its card is collected, and its next
-        // purchase prints the shelf's terms afresh.
-        card_account.try_borrow_mut_data()?[Card::SIZE..].fill(0);
         Card::set_generation(card_account, generation)?;
     }
     Card::write_referral(card_account, &Referral::unlinked())?;

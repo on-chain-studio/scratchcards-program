@@ -10,7 +10,7 @@ pub enum GameError {
     InvalidCard        = 4,
     /// The card's seed has not landed yet.
     NotRevealed        = 8,
-    /// `HasPlayed`'s "no": the wallet has never bought a card.
+    /// `HasPlayed`'s and `PlayedEnough`'s "no": the wallet has not bought a card, or not as often.
     NotPlayed          = 12,
     /// The card's player is owed referral earnings: claim them before the card is closed.
     StillOwed          = 13,

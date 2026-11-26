@@ -1,5 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use casino_core::chain::*;
+use casino_core::quests::{self, Quests};
 use casino_core::referral::{self, Referral};
 
 use crate::state::config::CardConfig;
@@ -36,26 +37,29 @@ impl Card {
     /// A card sold with its terms printed after it, then its generation.
     pub const WITH_TERMS: usize = Self::SIZE + size_of::<CardConfig>();
     pub const PERSISTENT_SIZE: usize = Self::WITH_TERMS + 8;
-    /// With the player's referral section after the generation: what every card is sold at now.
-    /// A card at any other size is brought to this one by its next purchase, unreferred. One
-    /// sold from the retired v2 shelf reads as having no generation, so it starts again at 1:
-    /// collected long ago, it has no randomness or task in flight for the number to meet.
+    /// With the player's referral section after the generation.
     pub const REFERRED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE;
+    /// With the player's [`Quests`] section after that: what every card is sold at now. A card at
+    /// any other size is brought to this one by its next purchase, keeping the referral section
+    /// it has. One sold from the retired v2 shelf reads as having no generation, so it starts
+    /// again at 1: collected long ago, it has no randomness or task in flight for the number to
+    /// meet.
+    pub const QUESTS_SIZE: usize = Self::REFERRED_SIZE + quests::SIZE;
 
     /// How long the printed terms are, by the account's size; `None` for a card without terms.
     fn terms_len(len: usize) -> Option<usize> {
         match len {
-            Self::WITH_TERMS | Self::PERSISTENT_SIZE | Self::REFERRED_SIZE => Some(size_of::<CardConfig>()),
+            Self::WITH_TERMS | Self::PERSISTENT_SIZE | Self::REFERRED_SIZE | Self::QUESTS_SIZE => Some(size_of::<CardConfig>()),
             _ => None,
         }
     }
 
     /// Where the referral section sits, on a card at a size that has one.
     fn referral_at(len: usize) -> Option<usize> {
-        (len == Self::REFERRED_SIZE).then_some(Self::PERSISTENT_SIZE)
+        matches!(len, Self::REFERRED_SIZE | Self::QUESTS_SIZE).then_some(Self::PERSISTENT_SIZE)
     }
 
-    /// The player's referral section, on a card at the current size.
+    /// The player's referral section, on a card at a size that has one.
     pub fn referral(account: &AccountInfo) -> Option<Referral> {
         let at = Self::referral_at(account.data_len())?;
         Referral::read(&account.try_borrow().ok()?, at)
@@ -64,6 +68,17 @@ impl Card {
     pub fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
         let at = Self::referral_at(account.data_len()).ok_or(ProgramError::InvalidAccountData)?;
         section.write(&mut account.try_borrow_mut_data()?, at)
+    }
+
+    /// The player's quests section, on a card at the current size.
+    pub fn quests(account: &AccountInfo) -> Option<Quests> {
+        if account.data_len() != Self::QUESTS_SIZE { return None; }
+        Quests::read(&account.try_borrow().ok()?, Self::REFERRED_SIZE)
+    }
+
+    pub fn write_quests(account: &AccountInfo, section: &Quests) -> ProgramResult {
+        if account.data_len() != Self::QUESTS_SIZE { return Err(ProgramError::InvalidAccountData); }
+        section.write(&mut account.try_borrow_mut_data()?, Self::REFERRED_SIZE)
     }
 
     /// Whether an account of this size is a card this program sells.

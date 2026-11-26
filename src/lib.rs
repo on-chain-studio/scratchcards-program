@@ -35,6 +35,7 @@ pub mod instructions {
     pub mod upgrade_permissions;
     pub mod fabricate_card;
     pub mod has_played;
+    pub mod played_enough;
     pub mod credit_referral;
     pub mod link_referral;
     pub mod claim_referral;
@@ -50,7 +51,7 @@ pub mod utils {
 // Each discriminator is the little-endian u64 an instruction starts with, and they are the ones
 // this program has always had: dense, append-only, never reused — renumbering would silently
 // repoint old clients. The gaps (5, 6, 8, 10, 11, 13, 14, 19, 23) are retired variants that
-// have always been no-ops, so they reach `noop`; anything past 34 is refused. The settle and VRF
+// have always been no-ops, so they reach `noop`; anything past 40 is refused. The settle and VRF
 // callbacks are called back by these numbers, so they can no more move than the rest. Accounts
 // are taken in the order listed; any past the last are ignored.
 //
@@ -572,5 +573,12 @@ impl ScratchCards {
             executor.info.as_view(), house.info.as_view(), code.info.as_view(), card.info.as_view(),
             magic_context.info.as_view(), magic_program.info.as_view(),
         )?)
+    }
+
+    /// MagicBlock Quests' lookup: has this wallet bought at least so many cards, on at least so
+    /// many days of this week? Asked and answered as `has_played` is.
+    #[instruction(discriminator = 40)]
+    pub fn played_enough<'a>(&self, verifier: &Signer<'a>, card: &Account<'a>, args: played_enough::PlayedEnough) -> Result<()> {
+        Ok(args.process(verifier.info.as_view(), card.info.as_view())?)
     }
 }

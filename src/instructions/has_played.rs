@@ -1,6 +1,6 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
-use casino_core::{pda, CoreError};
+use casino_core::{pda, quests};
 
 use crate::constants::QUEST_VERIFIER;
 use crate::error::GameError;
@@ -23,12 +23,7 @@ pub struct HasPlayed {
 impl HasPlayed {
     #[inline(always)]
     pub fn process(&self, verifier: &AccountInfo, card: &AccountInfo) -> ProgramResult {
-        if !verifier.is_signer() {
-            return Err(ProgramError::MissingRequiredSignature);
-        }
-        if *verifier.address() != QUEST_VERIFIER {
-            return Err(CoreError::Unauthorized.into());
-        }
+        quests::require_verifier(verifier, &QUEST_VERIFIER)?;
         pda::validate(&crate::ID, card, &[b"card", self.wallet.as_ref()])?;
         if card.data_len() > 0 && card.owned_by(&crate::ID) {
             Ok(())
