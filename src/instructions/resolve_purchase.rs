@@ -78,10 +78,11 @@ impl ResolvePurchase {
 
         // A card of any other size is resized to the current one in place, so its permission
         // stays with it.
-        let size = Card::QUESTS_SIZE;
+        let size = Card::MARKED_SIZE;
         if card_account.data_len() != 0 && card_account.data_len() != size {
             casino_core::magicblock::resize_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
                 size as u32, &[&[b"house", &[house_bump]]])?;
+            card_account.try_borrow_mut_data()?[Card::LINK_MARK..].fill(0);
         }
         if card_account.data_len() == 0 {
             create_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
@@ -138,13 +139,13 @@ impl ResolvePurchase {
             (Some(account), _) if amount > 0 => if let Some(magic_context) = magic_context {
                 referral::schedule_credit(
                     program_id, house, house_seeds, magic_context, magic_program,
-                    card_account.address(), generation, &account, &ANALYTICS,
+                    card_account, Card::CREDIT_MARK, generation, &account, &ANALYTICS,
                     crate::ScratchCardsInstruction::CREDIT_REFERRAL, amount, false,
                 )?
             },
             (None, Some(code)) => referral::schedule_link(
                 program_id, house, house_seeds, magic_context.ok_or(ProgramError::NotEnoughAccountKeys)?, magic_program,
-                &Pubkey::new_from_array(code), card_account.address(), generation,
+                &Pubkey::new_from_array(code), card_account, Card::LINK_MARK, generation,
                 crate::ScratchCardsInstruction::LINK_REFERRAL, amount,
             )?,
             _ => {}

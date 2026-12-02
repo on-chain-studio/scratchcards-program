@@ -10,21 +10,22 @@ use crate::state::analytics::Analytics;
 use crate::state::card::{Card, CardStatus};
 
 /// Credits a referrer their cut of a sale: the house's task, scheduled when a referred player's
-/// purchase settled. The amount is the task's own, and only the house's executor signs one.
+/// purchase settled. Nobody signs it: the card of the player whose purchase it is holds its
+/// marker (`Card::CREDIT_MARK`), and a credit that is not the one the house scheduled does nothing.
 ///
 /// A referrer's card of any earlier layout is brought to the current one here, unlinked, so no
 /// credit waits on their next purchase: one that only lacks the section grows in place; an older
 /// one is rewritten once its card is collected, keeping the generation it has. A card gone, or an
 /// old one still in play, is left alone: the house keeps that cut.
 ///
-/// A credit from a link names the player's card after these, and links it to the referrer's card
-/// only once that can hold its credits; a player linked to someone else since is left alone, and
-/// so is the cut.
-/// Accounts: [executor (signer), house, card (the referrer's), analytics, ephemeral_vault,
-///            magic_program, player's card?]
+/// A credit from a link also links the player's card to the referrer's card, only once that can
+/// hold its credits; a player linked to someone else since is left alone, and so is the cut.
+/// Accounts: [house, card (the referrer's), analytics, ephemeral_vault, magic_program,
+///            player's card]
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct CreditReferral {
     pub amount: u64,
+    pub link:   bool,
 }
 
 impl CreditReferral {
@@ -32,19 +33,28 @@ impl CreditReferral {
     #[allow(clippy::too_many_arguments)]
     pub fn process(
         &self,
-        executor: &AccountInfo,
         house: &AccountInfo,
         card_account: &AccountInfo,
         analytics_account: &AccountInfo,
         ephemeral_vault: &AccountInfo,
         magic_program: &AccountInfo,
-        rest: &[AccountInfo],
+        player: &AccountInfo,
     ) -> ProgramResult {
         let program_id = &crate::ID;
         let house_bump = pda::validate(program_id, house, &[b"house"])?;
-        referral::require_executor(executor, house)?;
         if *analytics_account.address() != ANALYTICS || *ephemeral_vault.address() != EPHEMERAL_VAULT_ID {
             return Err(CoreError::InvalidPDA.into());
+        }
+        if player.data_len() != Card::MARKED_SIZE || !player.owned_by(program_id) {
+            return Ok(());
+        }
+        let owner = Card::load(player)?.user;
+        pda::validate(program_id, player, &[b"card", &owner])?;
+        if !referral::credit_scheduled(
+            program_id, house.address(), card_account.address(), &ANALYTICS, crate::ScratchCardsInstruction::CREDIT_REFERRAL,
+            self.amount, player, self.link, Card::CREDIT_MARK,
+        )? {
+            return Ok(());
         }
         if card_account.data_len() < Card::SIZE || !card_account.owned_by(program_id) {
             return Ok(());
@@ -57,12 +67,10 @@ impl CreditReferral {
             return Ok(());
         }
 
-        if let Some(player) = rest.first() {
-            if player.address() == card_account.address() || !player.owned_by(program_id) {
+        if self.link {
+            if player.address() == card_account.address() {
                 return Ok(());
             }
-            let owner = Card::load(player)?.user;
-            pda::validate(program_id, player, &[b"card", &owner])?;
             let Some(mut linked) = Card::referral(player) else { return Ok(()) };
             if !linked.link(card_account.address(), Clock::get()?.unix_timestamp, Analytics::referrals(analytics_account)) {
                 return Ok(());
@@ -95,7 +103,7 @@ fn bring_up(
     }
     let generation = (!in_place).then(|| Card::generation(card_account).unwrap_or(0));
     resize_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
-        Card::QUESTS_SIZE as u32, &[&[b"house", &[house_bump]]])?;
+        Card::MARKED_SIZE as u32, &[&[b"house", &[house_bump]]])?;
     // An old layout's terms are of another shape; its card is collected, and its next purchase
     // prints the shelf's terms afresh.
     card_account.try_borrow_mut_data()?[if in_place { Card::PERSISTENT_SIZE } else { Card::SIZE }..].fill(0);

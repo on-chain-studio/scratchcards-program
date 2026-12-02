@@ -612,8 +612,8 @@ async fn main() -> Result<()> {
             match rollup.account(&card_of(&user)).await? {
                 None => println!("no card for {user}"),
                 Some(account) => {
-                    let at = matches!(account.data.len(), Card::REFERRED_SIZE | Card::QUESTS_SIZE).then_some(Card::PERSISTENT_SIZE);
-                    if let Some(q) = (account.data.len() == Card::QUESTS_SIZE).then(|| casino_core::quests::Quests::read(&account.data, Card::REFERRED_SIZE)).flatten() {
+                    let at = matches!(account.data.len(), Card::REFERRED_SIZE | Card::QUESTS_SIZE | Card::MARKED_SIZE).then_some(Card::PERSISTENT_SIZE);
+                    if let Some(q) = matches!(account.data.len(), Card::QUESTS_SIZE | Card::MARKED_SIZE).then(|| casino_core::quests::Quests::read(&account.data, Card::REFERRED_SIZE)).flatten() {
                         println!("{user}  bought {} since quests, days {:07b} of week {}", q.plays, q.days, q.week);
                     }
                     match at.and_then(|at| Referral::read(&account.data, at)) {

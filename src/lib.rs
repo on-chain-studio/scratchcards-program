@@ -494,19 +494,17 @@ impl ScratchCards {
     #[instruction(discriminator = 35)]
     pub fn credit_referral<'a>(
         &self,
-        executor: &Signer<'a>,
         house: &mut Account<'a>,
         card: &mut Account<'a>,
         analytics: &mut Account<'a>,
         ephemeral_vault: &mut Account<'a>,
         magic_program: &Account<'a>,
-        rest: &Remaining<'a>,
+        player: &mut Account<'a>,
         args: credit_referral::CreditReferral,
     ) -> Result<()> {
         Ok(args.process(
-            executor.info.as_view(), house.info.as_view(), card.info.as_view(), analytics.info.as_view(),
-            ephemeral_vault.info.as_view(), magic_program.info.as_view(),
-            &rest.iter().map(|account| *account.as_view()).collect::<Vec<_>>(),
+            house.info.as_view(), card.info.as_view(), analytics.info.as_view(),
+            ephemeral_vault.info.as_view(), magic_program.info.as_view(), player.info.as_view(),
         )?)
     }
 
@@ -531,7 +529,6 @@ impl ScratchCards {
     #[instruction(discriminator = 37)]
     pub fn pay_referral<'a>(
         &self,
-        executor: &Signer<'a>,
         house: &mut Account<'a>,
         house_ledger: &mut Account<'a>,
         card: &mut Account<'a>,
@@ -540,7 +537,7 @@ impl ScratchCards {
         analytics: &mut Account<'a>,
     ) -> Result<()> {
         Ok(pay_referral::PayReferral.process(
-            executor.info.as_view(), house.info.as_view(), house_ledger.info.as_view(), card.info.as_view(),
+            house.info.as_view(), house_ledger.info.as_view(), card.info.as_view(),
             player_ledger.info.as_view(), vault_program.info.as_view(), analytics.info.as_view(),
         )?)
     }
@@ -561,16 +558,15 @@ impl ScratchCards {
     #[instruction(discriminator = 39)]
     pub fn link_referral<'a>(
         &self,
-        executor: &Signer<'a>,
         house: &mut Account<'a>,
         code: &Account<'a>,
-        card: &Account<'a>,
+        card: &mut Account<'a>,
         magic_context: &mut Account<'a>,
         magic_program: &Account<'a>,
         args: link_referral::LinkReferral,
     ) -> Result<()> {
         Ok(args.process(
-            executor.info.as_view(), house.info.as_view(), code.info.as_view(), card.info.as_view(),
+            house.info.as_view(), code.info.as_view(), card.info.as_view(),
             magic_context.info.as_view(), magic_program.info.as_view(),
         )?)
     }
