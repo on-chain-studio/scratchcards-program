@@ -82,7 +82,7 @@ impl ResolvePurchase {
         if card_account.data_len() != 0 && card_account.data_len() != size {
             casino_core::magicblock::resize_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
                 size as u32, &[&[b"house", &[house_bump]]])?;
-            card_account.try_borrow_mut_data()?[Card::LINK_MARK..].fill(0);
+            crate::migrations::markers::grown(card_account)?;
         }
         if card_account.data_len() == 0 {
             create_ephemeral_account(house, card_account, ephemeral_vault, magic_program,

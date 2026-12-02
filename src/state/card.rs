@@ -4,6 +4,7 @@ use casino_core::marker;
 use casino_core::quests::{self, Quests};
 use casino_core::referral::{self, Referral};
 
+use crate::migrations::markers;
 use crate::state::config::CardConfig;
 
 pub const DISCRIMINATOR: u64 = 3;
@@ -40,7 +41,7 @@ impl Card {
     pub const PERSISTENT_SIZE: usize = Self::WITH_TERMS + 8;
     /// With the player's referral section after the generation.
     pub const REFERRED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE;
-    /// With the player's [`Quests`] section after that.
+    /// Where the player's [`Quests`] section ends.
     pub const QUESTS_SIZE: usize = Self::REFERRED_SIZE + quests::SIZE;
     /// Where the markers of what the house has scheduled for this card's purchase sit, after the
     /// quests section: the link of its player to a referrer, then the credit of the sale's cut.
@@ -55,14 +56,14 @@ impl Card {
     /// How long the printed terms are, by the account's size; `None` for a card without terms.
     fn terms_len(len: usize) -> Option<usize> {
         match len {
-            Self::WITH_TERMS | Self::PERSISTENT_SIZE | Self::REFERRED_SIZE | Self::QUESTS_SIZE | Self::MARKED_SIZE => Some(size_of::<CardConfig>()),
+            Self::WITH_TERMS | Self::PERSISTENT_SIZE | Self::REFERRED_SIZE | markers::CARD_SIZE | Self::MARKED_SIZE => Some(size_of::<CardConfig>()),
             _ => None,
         }
     }
 
     /// Where the referral section sits, on a card at a size that has one.
     fn referral_at(len: usize) -> Option<usize> {
-        matches!(len, Self::REFERRED_SIZE | Self::QUESTS_SIZE | Self::MARKED_SIZE).then_some(Self::PERSISTENT_SIZE)
+        matches!(len, Self::REFERRED_SIZE | markers::CARD_SIZE | Self::MARKED_SIZE).then_some(Self::PERSISTENT_SIZE)
     }
 
     /// The player's referral section, on a card at a size that has one.
@@ -78,7 +79,7 @@ impl Card {
 
     /// The player's quests section, on a card at a size that has one.
     pub fn quests(account: &AccountInfo) -> Option<Quests> {
-        if !matches!(account.data_len(), Self::QUESTS_SIZE | Self::MARKED_SIZE) { return None; }
+        if !matches!(account.data_len(), markers::CARD_SIZE | Self::MARKED_SIZE) { return None; }
         Quests::read(&account.try_borrow().ok()?, Self::REFERRED_SIZE)
     }
 
