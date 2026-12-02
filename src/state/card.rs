@@ -47,23 +47,24 @@ impl Card {
     /// quests section: the link of its player to a referrer, then the credit of the sale's cut.
     pub const LINK_MARK: usize = Self::QUESTS_SIZE;
     pub const CREDIT_MARK: usize = Self::LINK_MARK + marker::SIZE;
-    /// With the markers last: what every card is sold at now. A card at any other size is brought
+    /// With the markers last, the credit's with the amount still pending beside it
+    /// (`referral::CREDIT_SLOT`): what every card is sold at now. A card at any other size is brought
     /// to this one by its next purchase, keeping the sections it has. One sold from the retired
     /// v2 shelf reads as having no generation, so it starts again at 1: collected long ago, it
     /// has no randomness or task in flight for the number to meet.
-    pub const MARKED_SIZE: usize = Self::CREDIT_MARK + marker::SIZE;
+    pub const MARKED_SIZE: usize = Self::CREDIT_MARK + referral::CREDIT_SLOT;
 
     /// How long the printed terms are, by the account's size; `None` for a card without terms.
     fn terms_len(len: usize) -> Option<usize> {
         match len {
-            Self::WITH_TERMS | Self::PERSISTENT_SIZE | Self::REFERRED_SIZE | markers::CARD_SIZE | Self::MARKED_SIZE => Some(size_of::<CardConfig>()),
+            Self::WITH_TERMS | Self::PERSISTENT_SIZE | Self::REFERRED_SIZE | markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE => Some(size_of::<CardConfig>()),
             _ => None,
         }
     }
 
     /// Where the referral section sits, on a card at a size that has one.
     fn referral_at(len: usize) -> Option<usize> {
-        matches!(len, Self::REFERRED_SIZE | markers::CARD_SIZE | Self::MARKED_SIZE).then_some(Self::PERSISTENT_SIZE)
+        matches!(len, Self::REFERRED_SIZE | markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE).then_some(Self::PERSISTENT_SIZE)
     }
 
     /// The player's referral section, on a card at a size that has one.
@@ -79,7 +80,7 @@ impl Card {
 
     /// The player's quests section, on a card at a size that has one.
     pub fn quests(account: &AccountInfo) -> Option<Quests> {
-        if !matches!(account.data_len(), markers::CARD_SIZE | Self::MARKED_SIZE) { return None; }
+        if !matches!(account.data_len(), markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE) { return None; }
         Quests::read(&account.try_borrow().ok()?, Self::REFERRED_SIZE)
     }
 
