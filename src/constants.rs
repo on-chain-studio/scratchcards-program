@@ -4,6 +4,7 @@
 
 use casino_core::chain::*;
 use casino_core::ids::{CASINO_ADMIN, DEV_KEY, OPS_KEY, OPS_ONLY};
+use casino_core::permission;
 use casino_core::Casino;
 
 use crate::ScratchCards;
@@ -27,6 +28,13 @@ impl Casino for ScratchCards {
 /// Who may read the analytics counters on the TEE: the dev key (its token feeds the hosted
 /// analytics watcher) and the ops key.
 pub const ANALYTICS_READERS: [Pubkey; 3] = [DEV_KEY, OPS_KEY, CASINO_ADMIN];
+
+/// Who the analytics permission names: the program and the vault, which are top-level over the
+/// settles that write the counters, then the analytics readers. `initialize` creates the
+/// permission with these; `sync_analytics_permission` brings a live one back to them.
+pub fn analytics_members() -> Vec<Pubkey> {
+    permission::members(&crate::ID, &ANALYTICS_READERS)
+}
 
 /// The key MagicBlock Quests' lookup signs `HasPlayed` with. It holds nothing and signs only
 /// simulations; whoever has it learns whether a wallet has bought a card, and nothing else.

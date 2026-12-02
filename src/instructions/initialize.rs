@@ -3,7 +3,7 @@ use casino_core::chain::*;
 use casino_core::ids::PERMISSION_PROGRAM;
 use casino_core::{pda, permission, Casino, CoreError};
 
-use crate::constants::{ANALYTICS_READERS, TREASURIES};
+use crate::constants::{analytics_members, TREASURIES};
 use crate::state::analytics::{self, Analytics};
 use crate::state::config::{self, Config, INITIAL_CARDS};
 use crate::ScratchCards;
@@ -108,7 +108,7 @@ impl Initialize {
             permission,
             initializer,
             system_program,
-            permission::members(program_id, &ANALYTICS_READERS),
+            analytics_members(),
         )?;
 
         let cfg = Config::load_mut(config_account)?;
