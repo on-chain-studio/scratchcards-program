@@ -32,3 +32,4 @@ cli/
 RUNBOOK.md
 tools/sheet/
 scripts/devnet.json
+scripts/prices.json
