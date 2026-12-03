@@ -26,3 +26,9 @@ id.json
 
 # Working notes for the coding agent: kept locally, not published.
 CLAUDE.md
+
+# Operator tooling: kept locally, not published.
+cli/
+RUNBOOK.md
+tools/sheet/
+scripts/devnet.json
