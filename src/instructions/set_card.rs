@@ -244,6 +244,7 @@ impl SetCard {
             let required = pda::min_balance(needed);
             let held = config_account.lamports();
             if held < required {
+                casino_core::guard::program(system_program, &SYSTEM_PROGRAM)?;
                 invoke(
                     &system_instruction::transfer(
                         initializer.address(), config_account.address(), required - held,
