@@ -10,7 +10,7 @@ use casino_core::ids::{PERMISSION_PROGRAM, VAULT_PROGRAM, VRF_PROGRAM};
 use casino_core::permission;
 use casino_ops::magicblock::{EPHEMERAL_VAULT, MAGIC_CONTEXT, MAGIC_PROGRAM, SLOT_HASHES, VRF_EPHEMERAL_QUEUE};
 use casino_ops::vault::{self, SYSTEM_PROGRAM};
-use casino_ops::{sol, Chain, Endpoint, Instruction, Keypair, Player, Pubkey, Signer, Treasury};
+use casino_ops::{built, hex, sol, Account, Chain, Endpoint, Keypair, Player, Pubkey, Signer, Treasury};
 use scratch_cards::instructions::{request_purchase::RequestPurchase, resolve_collect::ResolveCollect, resolve_purchase::ResolvePurchase};
 use scratch_cards::state::card::{self, Card, CardStatus};
 
@@ -20,8 +20,8 @@ use crate::{analytics, card_of, config, generated, house, identity, jackpot, Scr
 const REVEALED: u64 = CardStatus::Revealed as u64;
 const COLLECTED: u64 = CardStatus::Collected as u64;
 
-fn built(result: solarium_client::result::Result<Instruction>) -> Result<Instruction> {
-    result.map_err(|e| anyhow::anyhow!("{e}"))
+fn read(account: Option<&Account>) -> Option<Card> {
+    account.and_then(|a| casino_ops::decode::<Card>(&a.data)).filter(|c| c.discriminator == card::DISCRIMINATOR)
 }
 
 pub struct Table<'p, 'c> {
@@ -37,8 +37,7 @@ impl Table<'_, '_> {
     }
 
     pub async fn card(&self) -> Result<Option<Card>> {
-        let account = self.at.account(&card_of(&self.user())).await?;
-        Ok(account.and_then(|a| casino_ops::decode::<Card>(&a.data)).filter(|c| c.discriminator == card::DISCRIMINATOR))
+        Ok(read(self.at.account(&card_of(&self.user())).await?.as_ref()))
     }
 
     /// Two instructions, one transaction: the terms, then their settle. The card is made by the
@@ -60,7 +59,7 @@ impl Table<'_, '_> {
             ResolvePurchase { human: user, card_id, referrer: Referrer(self.referrer.map(|r| r.to_bytes())) },
         ))?;
         self.player.play(&self.at, &[request, self.player.settle::<ScratchCards>(resolve)]).await?;
-        self.player.until("the card", async || Ok(self.card().await?)).await?;
+        self.at.until(&card_of(&user), "the card", read).await?;
         Ok(())
     }
 
@@ -71,7 +70,7 @@ impl Table<'_, '_> {
         ))?;
         self.player.play(&self.at, &[request]).await?;
         println!("  ✅ reveal requested");
-        self.player.until("the seed", async || Ok(self.card().await?.filter(|c| c.status == REVEALED))).await
+        self.at.until(&card_of(&self.user()), "the seed", |account| read(account).filter(|c| c.status == REVEALED)).await
     }
 
     /// Values the card and pays it. A losing card arrives on an empty receipt, exactly as a winning
@@ -89,11 +88,7 @@ impl Table<'_, '_> {
         ))?;
         self.player.play(&self.at, &[request, self.player.settle::<ScratchCards>(resolve)]).await?;
         // Older programs close the card instead.
-        self.player
-            .until("the card collected", async || {
-                Ok(self.card().await?.is_none_or(|c| c.status == COLLECTED).then_some(()))
-            })
-            .await
+        self.at.until(&card_of(&user), "the card collected", |account| read(account).is_none_or(|c| c.status == COLLECTED).then_some(())).await
     }
 
     /// Carries a card left mid-flow through: reveal if it has no seed, then collect.
@@ -121,7 +116,6 @@ pub async fn play(chain: &Chain, wallet: &Keypair, cards: u32, card_id: u64, clo
     let price = terms.price_lamports;
     let mints = Mints::load(chain.net.mainnet).unwrap_or_default();
     let player = Player::new(chain, wallet, scratch_cards::ID);
-    let before_wallet = chain.balance(&player.key()).await?;
     println!("program  {}", scratch_cards::ID);
     println!("rollup   {}", chain.rollup.url);
     println!("player   {}", player.key());
@@ -171,17 +165,5 @@ pub async fn play(chain: &Chain, wallet: &Keypair, cards: u32, card_id: u64, clo
         println!("   tokens held       {}", if tokens.is_empty() { "none".into() } else { tokens.join(", ") });
     }
 
-    if close {
-        println!("\n4. teardown");
-        let withdrawn = player.close().await?;
-        println!("  ✅ withdrew {} SOL, closed the ledger and its permission", sol(withdrawn));
-    } else {
-        println!("\nthe ledger is left open for the next run — reclaim it with --close");
-    }
-    println!("this run cost {} SOL from the wallet (deposits included)", sol(before_wallet.saturating_sub(chain.balance(&player.key()).await?)));
-    Ok(())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    player.finish(close).await
 }

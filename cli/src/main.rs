@@ -9,16 +9,17 @@
 //! scratch-ops publish [--cards-only]  write tools/sheet/cards.json onto the shelf
 //! scratch-ops verify                  every field of every card against the sheet
 //! scratch-ops top-up | acquire-float  keep the house able to pay the worst collect
-//! scratch-ops play [cards]            buy, reveal and collect real cards
+//! scratch-ops play [cards]            buy, reveal and collect real cards, as the test player
+//! scratch-ops clear-ledger [wallet] | reclaim   a wallet's ledger closed; the test player's SOL back
 //! scratch-ops close-stray-cards [--go] drop cards of a layout the program no longer reads
 //! scratch-ops analytics [--json] [--watch] | fetch-prices | status | cards
 //! scratch-ops referral [player] | claim-referral <wallet> | grow-analytics
 //! ```
 //!
 //! Devnet unless `--mainnet`; the TEE unless `--public`; the admin key is `--keypair`,
-//! `$CASINO_ADMIN_KEYPAIR` or the Solana CLI's. Scratch cards' admin is the ops key alone
-//! (`~/keys/casino_admin.json`): the dev key reads the analytics but signs nothing the program
-//! would take from an admin.
+//! `$CASINO_ADMIN_KEYPAIR` or the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`):
+//! devnet's `devk…` key, mainnet's `casino_admin`. Those two alone are scratch cards' admins: the
+//! dev key (`devXX…`) reads the analytics but signs nothing the program would take from an admin.
 
 mod float;
 mod play;
@@ -36,7 +37,7 @@ use casino_ops::chain::{Endpoint, Place};
 use casino_ops::magicblock::{EPHEMERAL_VAULT, MAGIC_PROGRAM};
 use casino_ops::ops::Setup;
 use casino_ops::vault::SYSTEM_PROGRAM;
-use casino_ops::{keys, lamports, short, sol, AdminCommand, Chain, Game, Instruction, Keypair, Net, Ops, Player, Pubkey, Signer};
+use casino_ops::{built, key, keys, lamports, short, sol, AdminCommand, Chain, Game, Keypair, Net, Ops, Player, Pubkey, Signer};
 use clap::{Parser, Subcommand};
 use casino_core::referral::{self, Referral};
 use casino_ops::magicblock::MAGIC_CONTEXT;
@@ -67,23 +68,9 @@ impl Game for ScratchCards {
     const LOCAL_BUILD: Option<&'static str> = Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/deploy/scratch_cards.so"));
 }
 
-fn pda(seeds: &[&[u8]]) -> Pubkey {
-    Pubkey::find_program_address(seeds, &scratch_cards::ID).0
-}
-pub fn config() -> Pubkey {
-    pda(&[b"config"])
-}
-pub fn house() -> Pubkey {
-    pda(&[b"house"])
-}
+casino_ops::addresses!(ScratchCards);
 pub fn jackpot() -> Pubkey {
     pda(&[b"jackpot"])
-}
-pub fn analytics() -> Pubkey {
-    pda(&[b"analytics"])
-}
-pub fn identity() -> Pubkey {
-    pda(&[b"identity"])
 }
 /// One card per player: a second purchase is refused by the account already existing.
 pub fn card_of(user: &Pubkey) -> Pubkey {
@@ -141,7 +128,7 @@ enum Command {
     Cards,
     /// A player's referral section — who referred them, what they are owed and have earned as a
     /// referrer — and the program's referral counters. Read as the player, since a card is private
-    /// to them on the TEE; the admin by default.
+    /// to them on the TEE; the test player by default.
     Referral { wallet: Option<PathBuf> },
     /// Asks the house to pay what this wallet is owed as a referrer into its ledger; the wallet signs.
     ClaimReferral { wallet: PathBuf },
@@ -184,14 +171,6 @@ enum Command {
     },
     /// Refreshes scripts/prices.json from CoinGecko and the mainnet mint accounts.
     FetchPrices,
-    /// Takes a player's ledger apart: home, every balance withdrawn to the wallet, the ledger and
-    /// its permission closed, the rent back. For a test wallet whose `play` run died before its
-    /// own `--close`.
-    ClosePlayer {
-        /// The player's keypair; the admin by default.
-        #[arg(long)]
-        wallet: Option<PathBuf>,
-    },
     /// Plays real cards: buy, reveal, collect.
     Play {
         #[arg(default_value_t = 3)]
@@ -202,7 +181,7 @@ enum Command {
         /// Undelegate, withdraw and close the ledger afterwards.
         #[arg(long)]
         close: bool,
-        /// Play as this keypair rather than the admin.
+        /// Play as this keypair rather than the test player.
         #[arg(long)]
         wallet: Option<PathBuf>,
         /// A referral code: the referrer's player account in any game, as `referral` prints it.
@@ -216,7 +195,7 @@ enum Command {
     /// Does the rollup push account notifications? Subscribes to the player's ledger and card,
     /// polls both as the ground truth, and plays one card meanwhile.
     ProbePush {
-        /// Play as this keypair rather than the admin.
+        /// Play as this keypair rather than the test player.
         #[arg(long)]
         wallet: Option<PathBuf>,
     },
@@ -225,7 +204,7 @@ enum Command {
         #[arg(long)]
         wallet: Option<PathBuf>,
     },
-    /// A player's card on the rollup; the admin's by default.
+    /// A player's card on the rollup; the test player's, read as them, by default.
     Card { player: Option<String> },
     /// Admin: drops a card no normal path can reach and returns its rent to the house. Rollup.
     CloseCard { player: Option<String> },
@@ -238,14 +217,6 @@ enum Command {
     },
     #[command(flatten)]
     Admin(AdminCommand),
-}
-
-fn key(text: &str) -> Result<Pubkey> {
-    text.parse().map_err(|e| anyhow::anyhow!("{text} is not a key: {e:?}"))
-}
-
-fn built(result: solarium_client::result::Result<Instruction>) -> Result<Instruction> {
-    result.map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 /// The config's header and every slot it has room for.
@@ -288,13 +259,6 @@ fn require_admin(chain: &Chain) -> Result<()> {
         bail!("{admin} is not scratch cards' admin — the ops key alone is; pass it with --keypair");
     }
     Ok(())
-}
-
-fn wallet(chain: &Chain, path: Option<PathBuf>) -> Result<Keypair> {
-    match path {
-        Some(path) => keys::read(&path),
-        None => Ok(chain.admin.insecure_clone()),
-    }
 }
 
 async fn publish(chain: &Chain, path: PathBuf, cards_only: bool, force: bool) -> Result<()> {
@@ -672,25 +636,17 @@ referrals not counted yet — run `grow-analytics`"),
         Command::TopUp { factor, fill, check } => float::top_up(&chain, factor, fill, check).await,
         Command::AcquireFloat { factor, slippage, swap } => float::acquire_float(&chain, factor, slippage, swap).await,
         Command::FetchPrices => prices::fetch(&chain.http).await,
-        Command::ClosePlayer { wallet: path } => {
-            let wallet = wallet(&chain, path)?;
-            let before = chain.balance(&wallet.pubkey()).await?;
-            let withdrawn = casino_ops::Player::new(&chain, &wallet, scratch_cards::ID).close().await?;
-            let after = chain.balance(&wallet.pubkey()).await?;
-            println!("withdrew {} SOL, closed the ledger and its permission; the wallet got back {} SOL", sol(withdrawn), sol(after.saturating_sub(before)));
-            Ok(())
-        }
         Command::Play { cards, card, close, wallet: path, referrer } => {
-            let wallet = wallet(&chain, path)?;
+            let wallet = keys::player(path.as_deref())?;
             play::play(&chain, &wallet, cards, card, close, referrer).await
         }
         Command::WatchLedger { who } => probe::watch_ledger(&chain, who).await,
         Command::ProbePush { wallet: path } => {
-            let wallet = wallet(&chain, path)?;
+            let wallet = keys::player(path.as_deref())?;
             probe::probe_push(&chain, &wallet).await
         }
         Command::Finish { wallet: path } => {
-            let wallet = wallet(&chain, path)?;
+            let wallet = keys::player(path.as_deref())?;
             let player = Player::new(&chain, &wallet, scratch_cards::ID);
             // The session key the card was bought with is gone with its run; this one consents to
             // the collect, so it has to be authorized like any other.
@@ -702,8 +658,13 @@ referrals not counted yet — run `grow-analytics`"),
             Ok(())
         }
         Command::Card { player } => {
-            let user = player.map(|p| key(&p)).transpose()?.unwrap_or(admin);
-            let rollup = chain.rollup().await?;
+            let (user, rollup) = match player {
+                Some(player) => (key(&player)?, chain.rollup().await?),
+                None => {
+                    let wallet = keys::player(None)?;
+                    (wallet.pubkey(), chain.rollup_as(&wallet).await?)
+                }
+            };
             let Some(account) = rollup.account(&card_of(&user)).await? else {
                 println!("no card for {user} at {}", card_of(&user));
                 return Ok(());

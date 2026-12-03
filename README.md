@@ -11,8 +11,8 @@ scratch cards.
 
 Program id: `GURqYrHYwoUNRLizD2sgRPFgwaV81C8HHm615HK9vtMC` (`~/keys/scratch_program.json`) —
 the same id on both clusters, live on mainnet-beta and devnet. The operator's tool is `cli/`
-(`scratch-ops`, below), which picks the cluster with `--mainnet`. Admin is the ops key alone;
-the dev key only reads the analytics.
+(`scratch-ops`, below), which picks the cluster with `--mainnet`. The admins are the ops keys alone (devnet's
+`devk…`, mainnet's `casino_admin`); the dev key only reads the analytics.
 
 ## Money
 
@@ -123,8 +123,7 @@ cargo run -- status | cards | analytics [--json] [--watch] | card [player] | hel
 ```
 
 Devnet unless `--mainnet`; the TEE unless `--public`. The signing key is `--keypair`,
-`$CASINO_ADMIN_KEYPAIR`, or the Solana CLI's own. Admin commands want the ops key
-(`~/keys/casino_admin.json`): unlike the games on casino-core's default pair, scratch cards
-takes the ops key alone (`ids::OPS_ONLY`), and the dev key reads the analytics and nothing more.
+`$CASINO_ADMIN_KEYPAIR`, or the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`): devnet's `devk…`, mainnet's `casino_admin`. Unlike the games on casino-core's default set, scratch cards
+takes those two ops keys alone (`ids::OPS_ONLY`), and the dev key reads the analytics and nothing more.
 
 (Host `cargo test` needs rustc ≥1.89; the solana-bundled toolchain works.)

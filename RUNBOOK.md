@@ -7,14 +7,12 @@ explains what you *do*.
 Everything here is `scratch-ops`, the operator CLI in `cli/` — `cargo run -- <command>` from
 there, or the built `cli/target/debug/scratch-ops`. Every command takes `--mainnet`; without it
 you are on devnet, and mainnet runs print a `■ MAINNET — real funds` banner. Whoever signs and
-pays is `--keypair`, else `$CASINO_ADMIN_KEYPAIR`, else the Solana CLI's own key. The rollup is
+pays is `--keypair`, else `$CASINO_ADMIN_KEYPAIR`, else the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`): devnet's `devk…`, mainnet's `casino_admin`. The rollup is
 the TEE unless `--public` names the public ER.
 
-Scratch cards' admin is the ops key alone, on both clusters: `setup`, `publish`, `close-card`,
-`close-stray-cards --go` and the ledger and treasury commands need
-`--keypair ~/keys/casino_admin.json` (the shared keys folder; `$CASINO_ADMIN_KEYPAIR` works as
-well), and `scratch-ops` refuses its own admin commands from any other key before the program
-does. The dev key is handled like a hot wallet: it may read the analytics on the TEE — it is one
+Scratch cards' admins are those two ops keys alone: `setup`, `publish`, `close-card`,
+`close-stray-cards --go` and the ledger and treasury commands sign with the cluster's own, and
+`scratch-ops` refuses its own admin commands from any other key before the program does. The dev key is handled like a hot wallet: it may read the analytics on the TEE — it is one
 of the analytics permission's readers — but never move or reprice anything. `play`, `card`,
 `cards`, `verify` and `status` take any key.
 
@@ -84,7 +82,8 @@ scratch-ops verify --mainnet
 the only thing that proves a publish landed, so never skip it. `publish` skips a card
 already on chain byte for byte (`--force` rewrites it anyway).
 
-`play` plays as the admin key (or `--wallet <keypair>`) against a ledger that persists
+`play` plays as the test player (`casino_test_player.json` in the keys folder, sent what a run is
+short of by the admin on devnet; or `--wallet <keypair>`) against a ledger that persists
 between runs, with a session key the vault authorizes for the run — the app's own path;
 `--close` undelegates, withdraws and closes the ledger to reclaim the funds. A card an
 earlier run left mid-flow is finished first (`scratch-ops finish` does only that).
