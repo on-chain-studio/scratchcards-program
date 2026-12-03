@@ -3,6 +3,7 @@
 //! size to the current one.
 
 use casino_core::chain::*;
+use casino_core::play::Referred;
 
 use crate::state::card::Card;
 

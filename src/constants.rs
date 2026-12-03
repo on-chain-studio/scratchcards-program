@@ -22,14 +22,39 @@ impl Casino for ScratchCards {
     /// reprice anything.
     const ADMINS: &'static [Pubkey] = &OPS_ONLY;
     const TREASURIES: &'static [&'static [u8]] = &TREASURIES;
+    type Play = crate::state::card::Card;
+    const HOUSE: Pubkey = HOUSE;
+    const HOUSE_BUMP: u8 = HOUSE_BUMP;
+    const HOUSE_SEEDS: &'static [&'static [u8]] = HOUSE_SEEDS;
+    const HOUSE_LEDGER: Pubkey = HOUSE_LEDGER;
+    const ANALYTICS: Pubkey = ANALYTICS;
 }
 
-/// The key MagicBlock Quests' lookup signs `HasPlayed` with. It holds nothing and signs only
-/// simulations; whoever has it learns whether a wallet has bought a card, and nothing else.
-pub const QUEST_VERIFIER: Pubkey = Pubkey::from_str_const("4cd9zCgws9FKUmkLudUnyXzszc5zh71i1LFRerWkwcVr");
+// The program's own fixed accounts, written out: an instruction compares the account it is handed
+// with the constant instead of searching for the address.
+// `the_fixed_accounts_agree_with_their_derivation` holds each to its seeds.
 
-/// `["analytics"]`, pinned so the referral tasks' instructions need not derive it.
+/// `["analytics"]`.
 pub const ANALYTICS: Pubkey = Pubkey::from_str_const("5ycEpU85omRuotGgsLBq92i3pF5R4dKZukArCVYyKjcK");
+
+/// `["house"]`, its bump, the seeds it signs with and its vault ledger.
+pub const HOUSE: Pubkey = Pubkey::from_str_const("E6BnCi5CJyRauX6nCmNoYP5arLziVEQdkizEZSShYDaf");
+pub const HOUSE_BUMP: u8 = 255;
+pub const HOUSE_SEEDS: &[&[u8]] = &[b"house", &[HOUSE_BUMP]];
+pub const HOUSE_LEDGER: Pubkey = Pubkey::from_str_const("FbU8y654hNXvVF46UXoErKSUGbbTyUzGuvgUdzpYzKKi");
 
 /// The fee share of every card that grows the progressive jackpot, in basis points.
 pub const JACKPOT_SHARE_BP: u64 = 1000;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fixed_accounts_agree_with_their_derivation() {
+        let find = |seed: &[u8]| Pubkey::find_program_address(&[seed], &crate::ID);
+        assert_eq!(find(b"analytics").0, ANALYTICS);
+        assert_eq!(find(b"house"), (HOUSE, HOUSE_BUMP));
+        assert_eq!(casino_core::vault::ledger(&HOUSE), HOUSE_LEDGER);
+    }
+}

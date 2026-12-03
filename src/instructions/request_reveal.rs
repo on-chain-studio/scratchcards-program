@@ -1,8 +1,10 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
+use casino_core::guard;
 use casino_core::{pda, vrf, CoreError};
 
 use crate::state::card::{Card, CardStatus};
+use crate::constants::HOUSE_SEEDS;
 
 const ORACLE_QUEUE: Pubkey = Pubkey::from_str_const("5hBR571xnXppuCPveTrctfTU7tJLSN94nq7kv7FRK5Tc");
 const SLOT_HASHES: Pubkey = Pubkey::from_str_const("SysvarS1otHashes111111111111111111111111111");
@@ -37,7 +39,7 @@ impl RequestReveal {
             return Err(ProgramError::IncorrectProgramId);
         }
 
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
+        guard::house::<crate::ScratchCards>(house)?;
         let identity_bump = pda::validate(program_id, identity, &[b"identity"])?;
         pda::validate(program_id, card_account, &[b"card", user.address().as_ref()])?;
 
@@ -74,7 +76,7 @@ impl RequestReveal {
             }],
             // Reject delayed answers meant for an earlier card.
             generation.to_le_bytes().to_vec(),
-            &[b"house", &[house_bump]],
+            HOUSE_SEEDS,
             true,
         )
     }

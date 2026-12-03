@@ -1,11 +1,13 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
+use casino_core::request::{self, Request};
 use casino_core::{pda, receipt, vault, CoreError};
 
 use crate::error::GameError;
 use crate::state::card::{Card, CardStatus};
 use crate::state::config;
 use crate::utils::engine;
+use crate::ScratchCards;
 
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct RequestCollect;
@@ -34,19 +36,13 @@ impl RequestCollect {
 
         // A win may open a new token slot on the player's ledger; the vault needs the owner's consent,
         // which is the session key signing here.
-        if !wallet.is_signer() {
-            return Err(ProgramError::MissingRequiredSignature);
-        }
-
+        let request = Request {
+            wallet, user, house, receipt: receipt_account, ephemeral_vault, magic_program,
+            vault_program, house_ledger, magic_context,
+        };
+        request.check::<ScratchCards>()?;
         pda::validate(program_id, config_account, &[b"config"])?;
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
         pda::validate(program_id, jackpot, &[b"jackpot"])?;
-        if *house_ledger.address() != vault::ledger(house.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
-        if *receipt_account.address() != receipt::address(program_id, wallet.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
 
         // Only successful settlement marks the card collected. Marking it here would let an
         // abandoned payout request consume a win without paying it.
@@ -80,12 +76,8 @@ impl RequestCollect {
             }
         }
 
-        receipt::create(
-            vault_program, house, house_ledger, wallet, receipt_account, ephemeral_vault,
-            magic_program, magic_context,
-            program_id,
-            &[b"house", &[house_bump]],
-            &[*user.address(), *house.address(), *jackpot.address()],
+        request.open_over::<ScratchCards>(
+            &[*jackpot.address()],
             crate::ScratchCardsInstruction::RESOLVE_COLLECT,
             &jackpot_paid.to_le_bytes(),
             &movements,
@@ -113,12 +105,7 @@ fn priced(
     let mut movements = Vec::new();
     for (i, amount) in wins.amounts.iter().enumerate() {
         if *amount == 0 { continue; }
-        movements.push(receipt::Movement {
-            mint: Pubkey::new_from_array(*terms.tokens().get(i).ok_or(ProgramError::InvalidAccountData)?),
-            amount: *amount,
-            from: 1,
-            to: 0,
-        });
+        movements.push(request::to_player(terms.tokens().get(i).ok_or(ProgramError::InvalidAccountData)?, *amount));
     }
     Ok((movements, wins.jackpot))
 }

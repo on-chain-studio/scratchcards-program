@@ -1,10 +1,13 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
+use casino_core::receipt::Movement;
 use casino_core::referral::Referrer;
-use casino_core::{pda, receipt, vault, CoreError};
+use casino_core::request::{self, Request};
+use casino_core::pda;
 
 use crate::constants::JACKPOT_SHARE_BP;
 use crate::state::config;
+use crate::ScratchCards;
 
 #[derive(BorshDeserialize, BorshSerialize)]
 pub struct RequestPurchase {
@@ -33,37 +36,26 @@ impl RequestPurchase {
     ) -> ProgramResult {
         let program_id = &crate::ID;
 
-        if !wallet.is_signer() {
-            return Err(ProgramError::MissingRequiredSignature);
-        }
+        let request = Request {
+            wallet, user, house, receipt: receipt_account, ephemeral_vault, magic_program,
+            vault_program, house_ledger, magic_context,
+        };
+        request.check::<ScratchCards>()?;
         pda::validate(program_id, config_account, &[b"config"])?;
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
         pda::validate(program_id, jackpot, &[b"jackpot"])?;
-        if *house_ledger.address() != vault::ledger(house.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
-        if *receipt_account.address() != receipt::address(program_id, wallet.address()) {
-            return Err(CoreError::InvalidPDA.into());
-        }
 
         let price = config::shelf_card(config_account, self.card_id)?.price_lamports;
         let take = price.saturating_mul(JACKPOT_SHARE_BP) / 10_000;
-        let sol = Pubkey::default();
+        let sol = [0; 32];
 
         // The jackpot's cut rides the same receipt as the sale, so it lands with the payment or not at all.
-        let mut movements = vec![
-            receipt::Movement { mint: sol, amount: price - take, from: 0, to: 1 },
-        ];
+        let mut movements = vec![request::to_house(&sol, price - take)];
         if take > 0 {
-            movements.push(receipt::Movement { mint: sol, amount: take, from: 0, to: 2 });
+            movements.push(Movement { mint: Pubkey::default(), amount: take, from: 0, to: 2 });
         }
 
-        receipt::create(
-            vault_program, house, house_ledger, wallet, receipt_account, ephemeral_vault,
-            magic_program, magic_context,
-            program_id,
-            &[b"house", &[house_bump]],
-            &[*user.address(), *house.address(), *jackpot.address()],
+        request.open_over::<ScratchCards>(
+            &[*jackpot.address()],
             crate::ScratchCardsInstruction::RESOLVE_PURCHASE,
             &[&self.card_id.to_le_bytes()[..], self.referrer.bytes()].concat(),
             &movements,

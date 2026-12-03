@@ -1,7 +1,8 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use casino_core::chain::*;
-use casino_core::magicblock::EPHEMERAL_VAULT_ID;
-use casino_core::{pda, receipt, CoreError};
+use casino_core::{guard, pda, request, CoreError};
+
+use crate::constants::ANALYTICS;
 
 use crate::state::analytics::Analytics;
 use crate::state::card::{Card, CardStatus};
@@ -30,12 +31,7 @@ impl ResolveCollect {
     ) -> ProgramResult {
         let program_id = &crate::ID;
 
-        if *ephemeral_vault.address() != EPHEMERAL_VAULT_ID {
-            return Err(CoreError::InvalidPDA.into());
-        }
-        pda::validate(program_id, house, &[b"house"])?;
-
-        receipt::require_callback(vault_authority)?;
+        request::settled::<crate::ScratchCards>(vault_authority, house, ephemeral_vault)?;
 
         pda::validate(program_id, card_account, &[b"card", self.human.as_ref()])?;
         let (card_id, seed) = {
@@ -51,7 +47,7 @@ impl ResolveCollect {
 
         // Settled money: the same deal request_collect priced, re-derived from the card. The jackpot alone cannot be re-derived (the pot is already drained), so
         // that one number arrives through the receipt's args.
-        pda::validate(program_id, analytics_account, &[b"analytics"])?;
+        guard::require(analytics_account, &ANALYTICS)?;
         let a = Analytics::load_mut(analytics_account)?;
         if let Some(terms) = Card::terms(card_account)? {
             let wins = engine::evaluate(&terms, &seed)?;

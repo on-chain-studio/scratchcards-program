@@ -1,13 +1,14 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use bytemuck::Zeroable;
 use casino_core::chain::*;
-use casino_core::magicblock::{create_ephemeral_account, EPHEMERAL_VAULT_ID, MEMBER_READ};
+use casino_core::magicblock::{create_ephemeral_account, MEMBER_READ};
+use casino_core::play::{Play, Quested, Referred};
 use casino_core::ids::MAGIC_CONTEXT_ID;
 use casino_core::quests::Quests;
 use casino_core::referral::{self, Referral, Referrer};
-use casino_core::{pda, permission, receipt, CoreError};
+use casino_core::{guard, pda, permission, request, CoreError};
 
-use crate::constants::{ANALYTICS, JACKPOT_SHARE_BP, PRIVATE_CASINO};
+use crate::constants::{ANALYTICS, HOUSE_SEEDS, JACKPOT_SHARE_BP};
 use crate::state::analytics::Analytics;
 use crate::state::card::{self, Card, CardStatus};
 use crate::state::config;
@@ -48,13 +49,8 @@ impl ResolvePurchase {
     ) -> ProgramResult {
         let program_id = &crate::ID;
 
-        if *ephemeral_vault.address() != EPHEMERAL_VAULT_ID {
-            return Err(CoreError::InvalidPDA.into());
-        }
+        request::settled::<crate::ScratchCards>(vault_authority, house, ephemeral_vault)?;
         pda::validate(program_id, config_account, &[b"config"])?;
-        let house_bump = pda::validate(program_id, house, &[b"house"])?;
-
-        receipt::require_callback(vault_authority)?;
         let card_id = self.card_id;
 
         let card_bump = pda::validate(
@@ -81,13 +77,13 @@ impl ResolvePurchase {
         let size = Card::MARKED_SIZE;
         if card_account.data_len() != 0 && card_account.data_len() != size {
             casino_core::magicblock::resize_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
-                size as u32, &[&[b"house", &[house_bump]]])?;
+                size as u32, &[HOUSE_SEEDS])?;
             crate::migrations::markers::grown(card_account)?;
         }
         if card_account.data_len() == 0 {
             create_ephemeral_account(house, card_account, ephemeral_vault, magic_program,
                 size as u32,
-                &[&[b"house", &[house_bump]], &[b"card", self.human.as_ref(), &[card_bump]]])?;
+                &[HOUSE_SEEDS, &[b"card", self.human.as_ref(), &[card_bump]]])?;
         }
         Card::set_generation(card_account, generation)?;
 
@@ -112,12 +108,12 @@ impl ResolvePurchase {
 
         permission::upgrade_ephemeral(
             program_id, permission_program, card_account, &[b"card", self.human.as_ref(), &[card_bump]],
-            card_permission, house, &[b"house", &[house_bump]], ephemeral_vault, magic_program,
-            card_members(&self.human), MEMBER_READ,
+            card_permission, house, HOUSE_SEEDS, ephemeral_vault, magic_program,
+            Card::members(&self.human), MEMBER_READ,
         )?;
 
         // This callback only fires on a settled payment, so the count is settled money.
-        pda::validate(program_id, analytics_account, &[b"analytics"])?;
+        guard::require(analytics_account, &ANALYTICS)?;
         let price = terms.price_lamports;
         let take = price.saturating_mul(JACKPOT_SHARE_BP) / 10_000;
         let a = Analytics::load_mut(analytics_account)?;
@@ -131,7 +127,7 @@ impl ResolvePurchase {
         }
 
         let amount = referral::cut(price);
-        let house_seeds: &[&[u8]] = &[b"house", &[house_bump]];
+        let house_seeds = HOUSE_SEEDS;
         let magic_context = rest.iter().find(|a| *a.address() == MAGIC_CONTEXT_ID);
         match (section.referrer(), self.referrer.0) {
             // A settle without the magic context — an older client's — still settles; it only
@@ -153,8 +149,4 @@ impl ResolvePurchase {
 
         Ok(())
     }
-}
-
-pub fn card_members(human: &Pubkey) -> Vec<Pubkey> {
-    permission::ephemeral_members(&[*human, PRIVATE_CASINO])
 }

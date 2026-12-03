@@ -1,11 +1,16 @@
 use bytemuck::{Pod, Zeroable};
 use casino_core::chain::*;
 use casino_core::marker;
+use casino_core::play::{Play, Quested, Referred};
 use casino_core::quests::{self, Quests};
 use casino_core::referral::{self, Referral};
 
-use crate::migrations::markers;
+use crate::constants::PRIVATE_CASINO;
+use crate::error::GameError;
+use crate::migrations::{markers, referrals};
+use crate::state::analytics::Analytics;
 use crate::state::config::CardConfig;
+use crate::ScratchCards;
 
 pub const DISCRIMINATOR: u64 = 3;
 pub const VERSION:       u64 = 1;
@@ -43,16 +48,12 @@ impl Card {
     pub const REFERRED_SIZE: usize = Self::PERSISTENT_SIZE + referral::SIZE;
     /// Where the player's [`Quests`] section ends.
     pub const QUESTS_SIZE: usize = Self::REFERRED_SIZE + quests::SIZE;
-    /// Where the markers of what the house has scheduled for this card's purchase sit, after the
-    /// quests section: the link of its player to a referrer, then the credit of the sale's cut.
-    pub const LINK_MARK: usize = Self::QUESTS_SIZE;
-    pub const CREDIT_MARK: usize = Self::LINK_MARK + marker::SIZE;
-    /// With the markers last, the credit's with the amount still pending beside it
+        /// With the markers last, the credit's with the amount still pending beside it
     /// (`referral::CREDIT_SLOT`): what every card is sold at now. A card at any other size is brought
     /// to this one by its next purchase, keeping the sections it has. One sold from the retired
     /// v2 shelf reads as having no generation, so it starts again at 1: collected long ago, it
     /// has no randomness or task in flight for the number to meet.
-    pub const MARKED_SIZE: usize = Self::CREDIT_MARK + referral::CREDIT_SLOT;
+    pub const MARKED_SIZE: usize = <Self as Referred>::CREDIT_MARK + referral::CREDIT_SLOT;
 
     /// How long the printed terms are, by the account's size; `None` for a card without terms.
     fn terms_len(len: usize) -> Option<usize> {
@@ -65,23 +66,6 @@ impl Card {
     /// Where the referral section sits, on a card at a size that has one.
     fn referral_at(len: usize) -> Option<usize> {
         matches!(len, Self::REFERRED_SIZE | markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE).then_some(Self::PERSISTENT_SIZE)
-    }
-
-    /// The player's referral section, on a card at a size that has one.
-    pub fn referral(account: &AccountInfo) -> Option<Referral> {
-        let at = Self::referral_at(account.data_len())?;
-        Referral::read(&account.try_borrow().ok()?, at)
-    }
-
-    pub fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
-        let at = Self::referral_at(account.data_len()).ok_or(ProgramError::InvalidAccountData)?;
-        section.write(&mut account.try_borrow_mut_data()?, at)
-    }
-
-    /// The player's quests section, on a card at a size that has one.
-    pub fn quests(account: &AccountInfo) -> Option<Quests> {
-        if !matches!(account.data_len(), markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE) { return None; }
-        Quests::read(&account.try_borrow().ok()?, Self::REFERRED_SIZE)
     }
 
     pub fn write_quests(account: &AccountInfo, section: &Quests) -> ProgramResult {
@@ -153,5 +137,70 @@ impl Card {
         }
         data[Self::SIZE..Self::SIZE + bytes.len()].copy_from_slice(bytes);
         Ok(())
+    }
+}
+
+impl Play for Card {
+    type Game = ScratchCards;
+    const SEED: &'static [u8] = b"card";
+
+    /// The player, and the casino floor that plays on the player's behalf.
+    fn members(human: &Pubkey) -> Vec<Pubkey> {
+        casino_core::permission::ephemeral_members(&[*human, PRIVATE_CASINO])
+    }
+
+    fn owner(account: &AccountInfo) -> Result<[u8; 32], ProgramError> {
+        Ok(Self::load(account)?.user)
+    }
+}
+
+impl Quested for Card {
+    const NOT_PLAYED: u32 = GameError::NotPlayed as u32;
+
+    fn quests(account: &AccountInfo) -> Option<Quests> {
+        if !matches!(account.data_len(), markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE) { return None; }
+        Quests::read(&account.try_borrow().ok()?, Self::REFERRED_SIZE)
+    }
+}
+
+impl Referred for Card {
+    /// After the quests section: the link of the card's player to a referrer, then the credit of
+    /// the sale's cut.
+    const LINK_MARK: usize = Self::QUESTS_SIZE;
+    const CREDIT_MARK: usize = Self::LINK_MARK + marker::SIZE;
+    const LINK: u64 = crate::ScratchCardsInstruction::LINK_REFERRAL;
+    const CREDIT: u64 = crate::ScratchCardsInstruction::CREDIT_REFERRAL;
+    const PAY: u64 = crate::ScratchCardsInstruction::PAY_REFERRAL;
+
+    fn current(account: &AccountInfo) -> bool {
+        account.data_len() == Self::MARKED_SIZE && account.owned_by(&crate::ID)
+    }
+
+    fn exists(account: &AccountInfo) -> bool {
+        account.data_len() >= Self::SIZE && account.owned_by(&crate::ID)
+    }
+
+    fn referral(account: &AccountInfo) -> Option<Referral> {
+        let at = Self::referral_at(account.data_len())?;
+        Referral::read(&account.try_borrow().ok()?, at)
+    }
+
+    fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
+        let at = Self::referral_at(account.data_len()).ok_or(ProgramError::InvalidAccountData)?;
+        section.write(&mut account.try_borrow_mut_data()?, at)
+    }
+
+    fn counters<'a>(analytics: &AccountInfo) -> Option<&'a mut referral::Counters> {
+        Analytics::referrals(analytics)
+    }
+
+    fn bring_up(
+        account: &AccountInfo,
+        house: &AccountInfo,
+        analytics: &AccountInfo,
+        ephemeral_vault: &AccountInfo,
+        magic_program: &AccountInfo,
+    ) -> Result<bool, ProgramError> {
+        referrals::bring_up(account, house, analytics, ephemeral_vault, magic_program)
     }
 }
