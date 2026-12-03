@@ -85,6 +85,8 @@ impl ResolvePurchase {
                 size as u32,
                 &[HOUSE_SEEDS, &[b"card", self.human.as_ref(), &[card_bump]]])?;
         }
+        // Whatever layout it came from, it is today's now, and says so.
+        Card::stamp(card_account)?;
         Card::set_generation(card_account, generation)?;
 
         // A card starts unlinked, whether new or grown from before referrals; only a credit links it.

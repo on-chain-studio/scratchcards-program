@@ -671,7 +671,7 @@ referrals not counted yet — run `grow-analytics`"),
             };
             let c = casino_ops::decode::<Card>(&account.data).filter(|c| c.discriminator == card::DISCRIMINATOR).context("not a card")?;
             println!("card {}  of {}  ({} bytes)", card_of(&user), Pubkey::new_from_array(c.user), account.data.len());
-            println!("  card {}  status {}  terms {}", c.card_id, play::status(c.status), if Card::is_card_size(account.data.len()) { "carried" } else { "the shelf's" });
+            println!("  card {}  status {}  terms {}", c.card_id, play::status(c.status), if Card::has_terms(&account.data) { "carried" } else { "the shelf's" });
             Ok(())
         }
         Command::CloseCard { player } => {

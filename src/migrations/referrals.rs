@@ -32,6 +32,7 @@ pub fn bring_up(
     // An old layout's terms are of another shape; its card is collected, and its next purchase
     // prints the shelf's terms afresh.
     card_account.try_borrow_mut_data()?[if in_place { Card::PERSISTENT_SIZE } else { Card::SIZE }..].fill(0);
+    Card::stamp(card_account)?;
     if let Some(generation) = generation {
         Card::set_generation(card_account, generation)?;
     }

@@ -7,7 +7,7 @@ devnet): a Pinocchio program written with Solarium's `#[program]`, on top of `ca
 - `src/lib.rs` — the whole wire interface; the `include(...)` lists for casino-core's admin and play instructions. Scratch numbers its admin instructions differently from the other games.
 - `src/instructions/` — `request_purchase`, `resolve_purchase`, `request_reveal`, `callback_reveal`, `request_collect`, `resolve_collect`, `read_jackpot`, `set_card`, `close_card`, `close_stray_card`, `fabricate_card`, `initialize`.
 - `src/state/` — `config.rs` (shelf of cards), `card.rs` (per player), `analytics.rs`.
-- `src/migrations/` — `markers.rs`, `referrals.rs`. `src/utils/engine.rs` — bridge to the engine.
+- `src/migrations/` — `markers.rs`, `referrals.rs`, `unversioned.rs` (the only place a card is told apart by size: cards that still say version 1). `src/utils/engine.rs` — bridge to the engine.
 - `engine/` — `scratch-engine`, its own crate: deals a card; shared with the client.
 - `cli/` — `scratch-ops`, its own workspace, on `casino-ops`. `play.rs` (smoke play), `sheet.rs`, `float.rs`, `prices.rs`, `probe.rs`.
 - `tools/sheet/` — the card-balancing web tool (Vite + TypeScript). `tools/sheet/cards.json` is the sheet the cli publishes.
@@ -23,6 +23,7 @@ devnet): a Pinocchio program written with Solarium's `#[program]`, on top of `ca
 - Tests: `cargo +1.89.0-sbpf-solana-v1.52 test`; `cargo test --test program -- --ignored`.
 
 ## Invariants
+- A card's version decides its layout. A layout change raises `card::VERSION`; never add a size check.
 - Instruction numbers never move.
 - 200k compute units is the hard limit. Never raise it.
 - After `cargo build-sbf`, grep the output for `Stack offset`: it still exits 0, and the instruction then aborts on chain with `ProgramFailedToComplete`.

@@ -7,13 +7,15 @@ use casino_core::referral::{self, Referral};
 
 use crate::constants::PRIVATE_CASINO;
 use crate::error::GameError;
-use crate::migrations::{markers, referrals};
+use crate::migrations::{referrals, unversioned};
 use crate::state::analytics::Analytics;
 use crate::state::config::CardConfig;
 use crate::ScratchCards;
 
 pub const DISCRIMINATOR: u64 = 3;
-pub const VERSION:       u64 = 1;
+/// The layout's number: every change to what a card account holds raises it. A card that says
+/// [`unversioned::VERSION`] is from before that was kept, and is told apart by its size there.
+pub const VERSION:       u64 = 2;
 
 #[repr(u64)]
 #[derive(Clone, Copy, PartialEq)]
@@ -49,47 +51,55 @@ impl Card {
     /// Where the player's [`Quests`] section ends.
     pub const QUESTS_SIZE: usize = Self::REFERRED_SIZE + quests::SIZE;
         /// With the markers last, the credit's with the amount still pending beside it
-    /// (`referral::CREDIT_SLOT`): what every card is sold at now. A card at any other size is brought
-    /// to this one by its next purchase, keeping the sections it has. One sold from the retired
+    /// (`referral::CREDIT_SLOT`): what every card is sold at now, and what [`VERSION`] means. A
+    /// card of an earlier layout is brought to this one by its next purchase, keeping the sections
+    /// it has. One sold from the retired
     /// v2 shelf reads as having no generation, so it starts again at 1: collected long ago, it
     /// has no randomness or task in flight for the number to meet.
     pub const MARKED_SIZE: usize = <Self as Referred>::CREDIT_MARK + referral::CREDIT_SLOT;
 
-    /// How long the printed terms are, by the account's size; `None` for a card without terms.
-    fn terms_len(len: usize) -> Option<usize> {
-        match len {
-            Self::WITH_TERMS | Self::PERSISTENT_SIZE | Self::REFERRED_SIZE | markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE => Some(size_of::<CardConfig>()),
-            _ => None,
-        }
+    /// The version written on a card's bytes, whatever layout wrote it.
+    fn version_of(data: &[u8]) -> Option<u64> {
+        Some(u64::from_le_bytes(data.get(8..16)?.try_into().ok()?))
     }
 
-    /// Where the referral section sits, on a card at a size that has one.
-    fn referral_at(len: usize) -> Option<usize> {
-        matches!(len, Self::REFERRED_SIZE | markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE).then_some(Self::PERSISTENT_SIZE)
+    /// Whether the account says it is at today's layout.
+    pub fn versioned(account: &AccountInfo) -> bool {
+        account.try_borrow().is_ok_and(|data| Self::version_of(&data) == Some(VERSION))
+    }
+
+    /// Writes today's version on an account just brought to today's layout.
+    pub fn stamp(account: &AccountInfo) -> ProgramResult {
+        account.try_borrow_mut_data()?.get_mut(8..16).ok_or(ProgramError::InvalidAccountData)?.copy_from_slice(&VERSION.to_le_bytes());
+        Ok(())
+    }
+
+    /// Whether these bytes are a card with its terms printed after it: one this program sells.
+    pub fn has_terms(data: &[u8]) -> bool {
+        Self::version_of(data) == Some(VERSION) || unversioned::has_terms(data.len())
+    }
+
+    fn has_referral(account: &AccountInfo) -> bool {
+        Self::versioned(account) || unversioned::has_referral(account.data_len())
     }
 
     pub fn write_quests(account: &AccountInfo, section: &Quests) -> ProgramResult {
-        if account.data_len() != Self::MARKED_SIZE { return Err(ProgramError::InvalidAccountData); }
+        if !Self::versioned(account) { return Err(ProgramError::InvalidAccountData); }
         section.write(&mut account.try_borrow_mut_data()?, Self::REFERRED_SIZE)
-    }
-
-    /// Whether an account of this size is a card this program sells.
-    pub fn is_card_size(len: usize) -> bool {
-        Self::terms_len(len).is_some()
     }
 
     // After the terms, so existing offsets are unchanged.
     pub fn generation(account: &AccountInfo) -> Result<u64, ProgramError> {
         let data = account.try_borrow()?;
-        let Some(at) = Self::terms_len(data.len()).map(|n| Self::SIZE + n) else { return Ok(0) };
-        let Some(bytes) = data.get(at..at + 8) else { return Ok(0) };
+        if !Self::has_terms(&data) { return Ok(0); }
+        let Some(bytes) = data.get(Self::WITH_TERMS..Self::PERSISTENT_SIZE) else { return Ok(0) };
         Ok(u64::from_le_bytes(bytes.try_into().unwrap()))
     }
 
     pub fn set_generation(account: &AccountInfo, generation: u64) -> ProgramResult {
         let mut data = account.try_borrow_mut_data()?;
-        let at = Self::terms_len(data.len()).map(|n| Self::SIZE + n).ok_or(ProgramError::InvalidAccountData)?;
-        let bytes = data.get_mut(at..at + 8).ok_or(ProgramError::InvalidAccountData)?;
+        if !Self::has_terms(&data) { return Err(ProgramError::InvalidAccountData); }
+        let bytes = data.get_mut(Self::WITH_TERMS..Self::PERSISTENT_SIZE).ok_or(ProgramError::InvalidAccountData)?;
         bytes.copy_from_slice(&generation.to_le_bytes());
         Ok(())
     }
@@ -103,7 +113,7 @@ impl Card {
         let s = bytemuck::try_from_bytes::<Self>(&data[..Self::SIZE])
             .map_err(|_| ProgramError::InvalidAccountData)
             .map(|r| unsafe { &*(r as *const Self) })?;
-        if s.version != 0 && s.version != VERSION { return Err(ProgramError::InvalidAccountData); }
+        if s.version != 0 && s.version != VERSION && s.version != unversioned::VERSION { return Err(ProgramError::InvalidAccountData); }
         Ok(s)
     }
 
@@ -114,7 +124,7 @@ impl Card {
         let s = bytemuck::try_from_bytes_mut::<Self>(&mut data[..Self::SIZE])
             .map_err(|_| ProgramError::InvalidAccountData)
             .map(|r| unsafe { &mut *(r as *mut Self) })?;
-        if s.version != 0 && s.version != VERSION { return Err(ProgramError::InvalidAccountData); }
+        if s.version != 0 && s.version != VERSION && s.version != unversioned::VERSION { return Err(ProgramError::InvalidAccountData); }
         Ok(s)
     }
 
@@ -124,15 +134,15 @@ impl Card {
     // stack limit — a few copies on the stack overflowed `request_collect`'s frame.
     pub fn terms(account: &AccountInfo) -> Result<Option<Box<CardConfig>>, ProgramError> {
         let data = account.try_borrow()?;
-        let Some(n) = Self::terms_len(data.len()) else { return Ok(None) };
-        let bytes = &data[Self::SIZE..Self::SIZE + n];
+        if !Self::has_terms(&data) { return Ok(None); }
+        let bytes = &data[Self::SIZE..Self::WITH_TERMS];
         Ok(Some(Box::new(*bytemuck::try_from_bytes::<CardConfig>(bytes).map_err(|_| ProgramError::InvalidAccountData)?)))
     }
 
     pub fn write_terms(account: &AccountInfo, terms: &CardConfig) -> ProgramResult {
         let bytes = bytemuck::bytes_of(terms);
         let mut data = account.try_borrow_mut_data()?;
-        if Self::terms_len(data.len()) != Some(bytes.len()) {
+        if !Self::has_terms(&data) {
             return Err(ProgramError::AccountDataTooSmall);
         }
         data[Self::SIZE..Self::SIZE + bytes.len()].copy_from_slice(bytes);
@@ -158,7 +168,7 @@ impl Quested for Card {
     const NOT_PLAYED: u32 = GameError::NotPlayed as u32;
 
     fn quests(account: &AccountInfo) -> Option<Quests> {
-        if !matches!(account.data_len(), markers::CARD_SIZE | markers::DEVNET_CARD_SIZE | Self::MARKED_SIZE) { return None; }
+        if !Self::versioned(account) && !unversioned::has_quests(account.data_len()) { return None; }
         Quests::read(&account.try_borrow().ok()?, Self::REFERRED_SIZE)
     }
 }
@@ -173,7 +183,7 @@ impl Referred for Card {
     const PAY: u64 = crate::ScratchCardsInstruction::PAY_REFERRAL;
 
     fn current(account: &AccountInfo) -> bool {
-        account.data_len() == Self::MARKED_SIZE && account.owned_by(&crate::ID)
+        account.owned_by(&crate::ID) && (Self::versioned(account) || unversioned::current(account.data_len()))
     }
 
     fn exists(account: &AccountInfo) -> bool {
@@ -181,13 +191,13 @@ impl Referred for Card {
     }
 
     fn referral(account: &AccountInfo) -> Option<Referral> {
-        let at = Self::referral_at(account.data_len())?;
-        Referral::read(&account.try_borrow().ok()?, at)
+        if !Self::has_referral(account) { return None; }
+        Referral::read(&account.try_borrow().ok()?, Self::PERSISTENT_SIZE)
     }
 
     fn write_referral(account: &AccountInfo, section: &Referral) -> ProgramResult {
-        let at = Self::referral_at(account.data_len()).ok_or(ProgramError::InvalidAccountData)?;
-        section.write(&mut account.try_borrow_mut_data()?, at)
+        if !Self::has_referral(account) { return Err(ProgramError::InvalidAccountData); }
+        section.write(&mut account.try_borrow_mut_data()?, Self::PERSISTENT_SIZE)
     }
 
     fn counters<'a>(analytics: &AccountInfo) -> Option<&'a mut referral::Counters> {
