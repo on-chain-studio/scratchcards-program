@@ -7,7 +7,7 @@ explains what you *do*.
 Everything here is `scratch-ops`, the operator CLI in `cli/` — `cargo run -- <command>` from
 there, or the built `cli/target/debug/scratch-ops`. Every command takes `--mainnet`; without it
 you are on devnet, and mainnet runs print a `■ MAINNET — real funds` banner. Whoever signs and
-pays is `--keypair`, else `$CASINO_ADMIN_KEYPAIR`, else the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`): devnet's `devk…`, mainnet's `casino_admin`. The rollup is
+pays is `--keypair`, else `$CASINO_ADMIN_KEYPAIR`. The rollup is
 the TEE unless `--public` names the public ER.
 
 Scratch cards' admins are those two ops keys alone: `setup`, `publish`, `close-card`,
@@ -82,7 +82,7 @@ scratch-ops verify --mainnet
 the only thing that proves a publish landed, so never skip it. `publish` skips a card
 already on chain byte for byte (`--force` rewrites it anyway).
 
-`play` plays as the test player (`casino_test_player.json` in the keys folder, sent what a run is
+`play` plays as a persistent test player (sent what a run is
 short of by the admin on devnet; or `--wallet <keypair>`) against a ledger that persists
 between runs, with a session key the vault authorizes for the run — the app's own path;
 `--close` undelegates, withdraws and closes the ledger to reclaim the funds. A card an

@@ -9,10 +9,9 @@ permissions and VRF (through `ephemeral-rollups-pinocchio`), the config shelf, a
 treasury instructions. Permissions are created once and never updated. What is in `src/` is
 scratch cards.
 
-Program id: `GURqYrHYwoUNRLizD2sgRPFgwaV81C8HHm615HK9vtMC` (`~/keys/scratch_program.json`) —
+Program id: `GURqYrHYwoUNRLizD2sgRPFgwaV81C8HHm615HK9vtMC` —
 the same id on both clusters, live on mainnet-beta and devnet. The operator's tool is `cli/`
-(`scratch-ops`, below), which picks the cluster with `--mainnet`. The admins are the ops keys alone (devnet's
-`devk…`, mainnet's `casino_admin`); the dev key only reads the analytics.
+(`scratch-ops`, below), which picks the cluster with `--mainnet`. The admins are the ops keys alone; the dev key only reads the analytics.
 
 ## Money
 
@@ -122,8 +121,8 @@ cargo run -- top-up | acquire-float  # the house float (RUNBOOK.md)
 cargo run -- status | cards | analytics [--json] [--watch] | card [player] | help
 ```
 
-Devnet unless `--mainnet`; the TEE unless `--public`. The signing key is `--keypair`,
-`$CASINO_ADMIN_KEYPAIR`, or the cluster's own in the keys folder (`$KEYS_DIR`, else `~/keys`): devnet's `devk…`, mainnet's `casino_admin`. Unlike the games on casino-core's default set, scratch cards
+Devnet unless `--mainnet`; the TEE unless `--public`. The signing key is `--keypair` or
+`$CASINO_ADMIN_KEYPAIR`. Unlike the games on casino-core's default set, scratch cards
 takes those two ops keys alone (`ids::OPS_ONLY`), and the dev key reads the analytics and nothing more.
 
 (Host `cargo test` needs rustc ≥1.89; the solana-bundled toolchain works.)
